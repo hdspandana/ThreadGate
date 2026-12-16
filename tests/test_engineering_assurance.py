@@ -38,7 +38,7 @@ def investigate(case=None,vendors=None,**kwargs):
 def event_for(context,actor='verifier',**changes):
     event=VerificationEvent(str(uuid.uuid4()),context.vendor_id,context.request_id,
         context.destination_digest,context.reference_version,actor,'2026-10-06T00:00:00Z',
-        request_digest=context.request_digest,reference_digest=context.reference_digest)
+        request_digest=context.request_digest,reference_digest=context.reference_digest, evidence_digest=context.evidence_digest)
     return replace(event,**changes)
 
 
@@ -59,7 +59,7 @@ def team(tmp_path):
 def attest(team):
     service,tokens,result,case_id=team
     event=event_for(result.verification)
-    outcome=service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True)
+    outcome=service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
     assert outcome.accepted
     return event
 
@@ -181,14 +181,14 @@ def test_receipt_state_event_and_chain_roll_back_together_on_audit_failure(team,
     def fail(*args,**kwargs):raise RuntimeError('synthetic fault before audit append')
     with monkeypatch.context() as patch:
         patch.setattr(audit_integrity,'append',fail)
-        with pytest.raises(RuntimeError):service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True)
+        with pytest.raises(RuntimeError):service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
     assert service.get_case(tokens['auditor'],case_id)['state']=='ASSIGNED'
     with service._db() as db:
         assert db.execute('SELECT COUNT(*) FROM verification_receipts').fetchone()[0]==0
         assert db.execute('SELECT COUNT(*) FROM workflow_events').fetchone()[0]==0
     assert service.audit_integrity(tokens['auditor'])==before
     # Event was not consumed in a rolled-back transaction and can be retried.
-    assert service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True).accepted
+    assert service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2)).accepted
 
 
 def test_schema2_migration_trusts_history_once_and_is_idempotent(tmp_path):

@@ -6,6 +6,7 @@ errors propagate: callers must not treat a storage failure as verification.
 """
 from __future__ import annotations
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from .attestation import (AttestationStore, AttestationOutcome, VerificationEvent,
                           VerificationContext, REPLAY)
@@ -15,7 +16,7 @@ class SQLiteAttestationStore:
     def __init__(self, path: str | Path):
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute('''CREATE TABLE IF NOT EXISTS consumed_events (
                 event_id TEXT PRIMARY KEY, vendor_id TEXT NOT NULL,
                 request_id TEXT NOT NULL, destination_digest TEXT NOT NULL,
@@ -53,10 +54,10 @@ class SQLiteAttestationStore:
             db.close()
 
     def has_used(self, event_id: str) -> bool:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             return db.execute('SELECT 1 FROM consumed_events WHERE event_id=?',
                               (event_id,)).fetchone() is not None
 
     def __len__(self) -> int:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             return db.execute('SELECT COUNT(*) FROM consumed_events').fetchone()[0]

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import time
 import hashlib
-import json
 import re
 from dataclasses import dataclass, field
 
@@ -21,6 +20,9 @@ from .attestation import (
     VerificationContext,
     VerificationEvent,
     destination_digest,
+    destination_resolution,
+    evidence_digest,
+    reference_digest,
     request_id_for,
 )
 from .clock import SystemClock
@@ -217,8 +219,8 @@ def run_case(
         decision.attestation_required = True
         decision.attestation_status = "PENDING"
 
-    malformed = re.search(r'(?i)account(?:\s+number)?\s*[:=]\s*([A-Za-z0-9]{8,34})(?![A-Za-z0-9])',nt.text)
-    if malformed and any(c.isalpha() for c in malformed.group(1)) and any(c.isdigit() for c in malformed.group(1)):
+    labels = re.findall(r'(?i)account(?:\s+number)?\s*[:=]\s*([A-Za-z0-9]{8,34})(?![A-Za-z0-9])',nt.text)
+    if any(any(c.isalpha() for c in value) and any(c.isdigit() for c in value) for value in labels):
         decision.decision = "HOLD"
         decision.attestation_required = True
         decision.reasons.append("malformed_destination_identifier")
@@ -235,13 +237,17 @@ def run_case(
     # Derived by code from the diff and from the record on file. The model's
     # description of the destination is deliberately not an input: a binding the
     # model can influence is not a binding.
+    resolution = destination_resolution(diffs, tokens, vendor, decision, bool(error or missing_vendor))
     context = VerificationContext(
         vendor_id=vendor.vendor_id,
         request_id=request_id_for(case, nt.text),
-        destination_digest=destination_digest(diffs, vendor),
+        destination_resolution=resolution,
+        reference_state=decision.reference_state,
+        evidence_digest=evidence_digest(decision, validation),
+        destination_digest=destination_digest(diffs, vendor) if resolution in {'RESOLVED', 'UNCHANGED'} else '',
         reference_version=reference_version(vendor),
         request_digest=hashlib.sha256(raw.encode()).hexdigest(),
-        reference_digest=hashlib.sha256(json.dumps(vendor.data,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()).hexdigest(),
+        reference_digest=reference_digest(vendor),
     )
     attestation = AttestationState(context=context)
 

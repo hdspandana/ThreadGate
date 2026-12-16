@@ -116,12 +116,12 @@ def context_for(case, vendors=None, clock=NOW):
 def event_for(context, event_id="EV-1", **overrides):
     """An attestation minted against a context, with any binding overridable."""
     fields = dict(
-        event_id=event_id,
+        event_id=event_id, attested_by="demo", attested_at="now",
         vendor_id=context.vendor_id,
         request_id=context.request_id,
         destination_digest=context.destination_digest,
         reference_version=context.reference_version,
-        request_digest=context.request_digest, reference_digest=context.reference_digest,
+        request_digest=context.request_digest, reference_digest=context.reference_digest, evidence_digest=context.evidence_digest,
     )
     fields.update(overrides)
     return VerificationEvent(**fields)
@@ -317,8 +317,9 @@ def test_a_changed_destination_cannot_inherit_the_previous_verification():
                    changed=True, risk="high")], vendor)
     assert d_a != d_b, "different destinations must not share a digest"
 
-    ctx_a = VerificationContext("V-1001", "TG-001", d_a, "v1")
-    ctx_b = VerificationContext("V-1001", "TG-001", d_b, "v1")
+    ctx_a = VerificationContext("V-1001", "TG-001", d_a, "v1", "a"*64, "b"*64, "RESOLVED", "c"*64, "CURRENT")
+    from dataclasses import replace
+    ctx_b = replace(ctx_a, destination_digest=d_b)
     store = AttestationStore()
     event = event_for(ctx_a, event_id="EV-3")
     assert store.consume(event, ctx_a, required=True).accepted

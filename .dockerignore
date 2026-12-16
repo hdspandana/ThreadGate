@@ -2,6 +2,7 @@
 # Changes require policy review and regression tests. No later re-inclusions.
 **
 !README.md
+!SCOPE_A_VALIDATION.md
 !PRIOR_WORK.md
 !Makefile
 !pytest.ini
@@ -48,6 +49,12 @@
 **/.env
 **/.env.*
 !.env.example
+**/assurance-evidence
+**/evaluation-readiness-evidence
+**/product-validation
+**/release-validation
+**/workflow-evidence
+**/validation-checkpoint-v1.json
 **/.git
 **/.venv
 **/venv
@@ -112,6 +119,10 @@
 **/*.sqlite3-*
 **/*.sqlite-*
 **/*.db-*
+**/*.coverage.*
+**/htmlcov
+**/test-results
+**/playwright-report
 **/eval_*.json
 **/*~
 **/*.[zZ][iI][pP]
@@ -140,5 +151,8 @@
 **/*.[pP][fF][xX]
 **/*.[pP][yY][cC]
 **/*.[lL][oO][gG]
+**/*.[dD][bB]3
+**/*.[jJ][kK][sS]
+**/*.[kK][dD][bB][xX]
 **/*.[zZ][iI][pP].*
 !.dockerignore

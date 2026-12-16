@@ -293,8 +293,9 @@ def test_retention_dry_run_archives_terminal_metadata_not_replay_or_open_cases(i
     still_open=store.submit(analyst,result)
     store.assign(analyst,completed,'verifier',1)
     c=result.verification
-    event=VerificationEvent('retention-event',c.vendor_id,c.request_id,c.destination_digest,c.reference_version,'verifier','now',request_digest=c.request_digest,reference_digest=c.reference_digest)
-    assert store.verify(verifier,completed,2,event,c,True,True,True).accepted
+    event=VerificationEvent('retention-event',c.vendor_id,c.request_id,c.destination_digest,c.reference_version,'verifier','now',request_digest=c.request_digest,reference_digest=c.reference_digest, evidence_digest=c.evidence_digest)
+    assert store.verify(verifier,completed,2,event,c,True,True,True,
+                        confirmed_preview=c.preview_binding(completed, 2)).accepted
     now[0]+=91*86400
     retention=script('retention')
     assert retention.archive_terminal(store,90)['eligible_cases']==1

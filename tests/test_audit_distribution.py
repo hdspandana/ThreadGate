@@ -76,7 +76,7 @@ def test_archive_docker_recipe_validation_without_archive(kind):
 
 @pytest.mark.parametrize('rel',[
     'app/product.py','src/threadgate/tokens.py','src/threadgate/workspace.py',
-    'tests/test_workspace.py','scripts/release_check.py','requirements.lock',
+    'tests/test_workspace.py','scripts/release_check.py','requirements.lock','SCOPE_A_VALIDATION.md',
     'requirements.txt','.env.example','.streamlit/config.toml','Dockerfile',
     'data/cases/frozen_v1.json','data/records/vendor_master.json',
     'data/assurance/manifest.json','docs/CI_HARDENING.md','deployment/Caddyfile',

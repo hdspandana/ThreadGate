@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'src'))
 from threadgate.workspace import Workspace, AccessDenied, Conflict
 from threadgate.records import load_cases, load_vendors
 from threadgate.pipeline import run_case
-from threadgate.attestation import VerificationEvent
+from threadgate.attestation import VerificationEvent, reference_digest
 from threadgate.workspace_views import STATES
 from threadgate.presentation import masked_text,mask_value,comparison_html,decision_banner_html
 
@@ -85,7 +85,12 @@ reveal = st.sidebar.checkbox('Reveal sensitive values for this session',value=Fa
 def show_source(text):return text if reveal else masked_text(text)
 
 st.sidebar.caption('No raw email or bank destination values are persisted in cases. This workspace is shared by one trusted organisation.')
-vendors = load_vendors(ROOT / 'data/records/vendor_master.json')
+vendors = None if needs_enrolment else service.synthetic_references(token)
+if vendors is None:
+    vendors = load_vendors(ROOT / 'data/records/vendor_master.json')
+else:
+    st.sidebar.info('Synthetic snapshot initialized on ' + next(iter(vendors.values())).data['reference_updated_at']
+                    + ' UTC. Normal freshness checks apply. Use fictional messages only.')
 fixtures = load_cases(ROOT / 'data/cases/frozen_v1.json') + load_cases(ROOT / 'data/cases/frozen_v2_additions.json')
 
 
@@ -237,6 +242,7 @@ access. An independent security review is required before real financial use.'''
         if pending and pending[0]==fingerprint:
             result = pending[1]
             st.metric('Gate decision',result.decision.decision)
+            st.caption('Destination resolution · '+result.verification.destination_resolution)
             st.markdown(decision_banner_html(result.decision.decision),unsafe_allow_html=True)
             st.caption('CLEAR means no change identified, not safe or approved. HOLD/REVIEW require human verification.')
             if result.error:
@@ -309,11 +315,15 @@ access. An independent security review is required before real financial use.'''
                 st.write('Trusted phone:',(vendor.current('contact_phone') or 'Not recorded') if reveal else mask_value(vendor.current('contact_phone')))
                 st.caption('Reveal sensitive values in the sidebar to use the trusted contact. Re-hide before screen sharing.')
                 st.warning('Use the trusted contact, never replacement details from the request. Authenticated attestation records your statement; it cannot prove a call happened.')
-                verification_input = json.dumps(original,sort_keys=True)+case_id+str(record['revision'])
+                verification_input = json.dumps([original, case_id, record['revision'], reference_digest(vendor)],sort_keys=True)
+                previous = st.session_state.get('verification_preview')
+                if previous and previous[0] != verification_input:
+                    st.session_state.pop('verification_preview', None)
                 if original and st.button('Preview current destination and evidence'):
+                    st.session_state.pop('verification_preview', None)
                     with st.spinner('Re-inspecting original request…'):
                         candidate = inspect(original,report['extractor'])
-                    st.session_state.verification_preview = (verification_input,candidate)
+                    st.session_state.verification_preview = (verification_input,candidate,uuid.uuid4().hex)
                 preview = st.session_state.get('verification_preview')
                 preview_valid = bool(preview and preview[0]==verification_input and not preview[1].error)
                 if preview_valid:
@@ -323,19 +333,29 @@ access. An independent security review is required before real financial use.'''
                     for claim in candidate.validation.claims:
                         if claim.verified:
                             st.code(show_source(claim.claim.evidence),language=None)
-                st.caption('Final attestation runs one more inspection to check the current binding. With Gemini this is another API call; if interpretation changes the destination, verification is refused.')
-                callback = st.checkbox('I completed out-of-band verification using an independently trusted contact')
-                destination = st.checkbox('I verified the exact requested destination and current record version')
+                    resolution = candidate.verification.destination_resolution
+                    preview_valid = (resolution in {'RESOLVED','UNCHANGED'} and
+                                     candidate.decision.reference_state == 'CURRENT')
+                    st.caption('Destination resolution · '+resolution)
+                    if not preview_valid:
+                        st.warning('Reference or destination requires reinvestigation. Verification is blocked.')
+                st.caption('Final verification repeats inspection. Gemini mode makes another provider request.')
+                binding = preview[1].verification.preview_binding(case_id,record['revision']) if preview_valid else ''
+                scope = binding + preview[2] if preview_valid else 'inactive'
+                callback = st.checkbox('I completed out-of-band verification using an independently trusted contact',
+                                       key='callback-'+scope, disabled=not preview_valid)
+                destination = st.checkbox('I verified the exact requested destination and current record version',
+                                          key='destination-'+scope, disabled=not preview_valid)
                 if st.button('Re-inspect and record attestation',disabled=not (callback and destination and original and preview_valid),type='primary'):
                     with st.spinner('Rechecking current binding…'):
                         result = inspect(original,report['extractor'])
-                    if result.error or result.verification != preview[1].verification:
+                    if result.error or result.verification.preview_binding(case_id,record['revision']) != binding:
                         raise Conflict('Reinspection failed or changed the viewed binding. Preview again; no verification accepted.')
                     context = result.verification
                     event = VerificationEvent(str(uuid.uuid4()),context.vendor_id,context.request_id,
-                        context.destination_digest,context.reference_version,principal.username,datetime.now(timezone.utc).isoformat(),request_digest=context.request_digest,reference_digest=context.reference_digest)
+                        context.destination_digest,context.reference_version,principal.username,datetime.now(timezone.utc).isoformat(),request_digest=context.request_digest,reference_digest=context.reference_digest, evidence_digest=context.evidence_digest)
                     outcome = service.verify(token,case_id,record['revision'],event,context,callback,destination,
-                                             result.decision.reference_state=='CURRENT')
+                                             result.decision.reference_state=='CURRENT', confirmed_preview=binding)
                     if not outcome.accepted:
                         st.error(outcome.message)
                     else:

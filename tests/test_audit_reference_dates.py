@@ -70,14 +70,14 @@ def test_reference_date_attestation_eligibility(vendors, tmp_path, age, state):
     c = result.verification
     event = VerificationEvent(str(uuid.uuid4()), c.vendor_id, c.request_id,
         c.destination_digest, c.reference_version, 'verifier', 'now',
-        request_digest=c.request_digest, reference_digest=c.reference_digest)
+        request_digest=c.request_digest, reference_digest=c.reference_digest, evidence_digest=c.evidence_digest)
     args = (tokens['verifier'], case_id, 2, event, c, True, True,
             result.decision.reference_state == 'CURRENT')
     if state == 'CURRENT':
-        assert service.verify(*args).accepted
+        assert service.verify(*args, confirmed_preview=result.verification.preview_binding(case_id, 2)).accepted
         assert service.get_case(admin, case_id)['state'] == 'VERIFIED'
     else:
         with pytest.raises(Conflict):
-            service.verify(*args)
+            service.verify(*args, confirmed_preview=result.verification.preview_binding(case_id, 2))
         assert service.get_case(admin, case_id)['state'] == 'ASSIGNED'
         assert not service.export_case(admin, case_id)['verification_events']

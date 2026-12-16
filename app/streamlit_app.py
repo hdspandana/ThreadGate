@@ -689,7 +689,7 @@ render(result, baseline)
 # changed. That is a property of the binding, not of cryptography.
 with st.expander("Demonstrate the single-use verification binding"):
     st.caption(
-        "This is **not** a cryptographic signature and proves nothing about who "
+        "Research demonstration only. This cannot verify a team case. This is **not** a cryptographic signature and proves nothing about who "
         "attested. It shows one thing: an attestation is bound to this request, this "
         "destination digest and this reference version, and it can be spent once."
     )
@@ -713,7 +713,8 @@ with st.expander("Demonstrate the single-use verification binding"):
                     request_id=ctx.request_id,
                     destination_digest=ctx.destination_digest,
                     reference_version=ctx.reference_version,
-        request_digest=ctx.request_digest, reference_digest=ctx.reference_digest,
+                    request_digest=ctx.request_digest, reference_digest=ctx.reference_digest,
+                    evidence_digest=ctx.evidence_digest,
                     attested_by="demo",
                     attested_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 )

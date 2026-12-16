@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from threadgate.records import load_cases, load_vendors
 from threadgate.pipeline import run_case
+from threadgate.attestation import reference_digest
+from threadgate.reference import reference_state
 from threadgate.attestation import VerificationEvent
 from threadgate.durable import SQLiteAttestationStore
 from threadgate.reporting import case_report
@@ -216,11 +218,16 @@ with verify_tab:
         st.write('•', item if reveal else masked_text(item))
     confirmed = st.checkbox('Synthetic walkthrough: callback completed against the trusted contact')
     matches = st.checkbox('Synthetic walkthrough: exact requested destination and reference version checked')
-    if d.attestation_required and r.verification:
+    eligible = (r.verification and not r.verification.rejection()
+                and reference_state(vendor) == 'CURRENT'
+                and reference_digest(vendor) == r.verification.reference_digest)
+    if d.attestation_required and not eligible:
+        st.warning('Synthetic binding demo blocked. Reinspect with a current reference and resolved evidence.')
+    if d.attestation_required and eligible:
         if st.button('Record synthetic verification', disabled=not (confirmed and matches)):
             context = r.verification
             event = VerificationEvent(str(uuid.uuid4()), context.vendor_id, context.request_id,
-                context.destination_digest, context.reference_version, 'DEMO / unauthenticated', datetime.now(timezone.utc).isoformat(),request_digest=context.request_digest,reference_digest=context.reference_digest)
+                context.destination_digest, context.reference_version, 'DEMO / unauthenticated', datetime.now(timezone.utc).isoformat(),request_digest=context.request_digest,reference_digest=context.reference_digest, evidence_digest=context.evidence_digest)
             try:
                 store = SQLiteAttestationStore(os.getenv('THREADGATE_DB', str(ROOT / 'data/runs/attestations.sqlite3')))
                 outcome = store.consume(event, context)

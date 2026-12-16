@@ -136,8 +136,8 @@ def _event(ctx) -> VerificationEvent:
         request_id=ctx.request_id,
         destination_digest=ctx.destination_digest,
         reference_version=ctx.reference_version,
-        request_digest=ctx.request_digest, reference_digest=ctx.reference_digest,
-        attested_by="demo",
+        request_digest=ctx.request_digest, reference_digest=ctx.reference_digest, evidence_digest=ctx.evidence_digest,
+        attested_by="demo", attested_at="now",
     )
 
 

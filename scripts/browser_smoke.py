@@ -1,7 +1,7 @@
 """Real-browser, fully synthetic analyst -> verifier -> auditor regression.
 
-No API key required or used. Temporary accounts/database and a test-only wrapper
-pin reference time. The shipped product has no test-clock or password bypass.
+No API key required or used. Temporary accounts and a dated synthetic snapshot
+exercise the shipped application on the current UTC date.
 Requires requirements-browser.txt and Playwright Chromium with OS dependencies.
 """
 from __future__ import annotations
@@ -31,24 +31,25 @@ def main(argv=None):
         temp=Path(folder)
         store=Workspace(temp/'workspace.db',require_mfa=False)
         password=secrets.token_urlsafe(32)
-        store.bootstrap('browser-owner',password)
+        store.bootstrap('browser-owner',password,synthetic=True)
         admin=store.login('browser-owner',password)
         for role in ('analyst','verifier','auditor'):
             store.create_user(admin,'browser-'+role,password,role)
-        wrapper=temp/'test_app.py'
-        wrapper.write_text('import sys,runpy\nfrom datetime import datetime,timezone\n'+
-            f'sys.path.insert(0,{str(ROOT / "src")!r})\n'+
-            'from threadgate.clock import SystemClock\n'+
-            'SystemClock.now=lambda self:datetime(2026,10,6,tzinfo=timezone.utc)\n'+
-            f'runpy.run_path({str(ROOT / "app/product.py")!r},run_name="__main__")\n')
+        snapshot_date = store.synthetic_references(admin)['V-1001'].data['reference_updated_at']
         with socket.socket() as sock:
-            sock.bind(('0.0.0.0',0));port=sock.getsockname()[1]
+            sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
         env=dict(os.environ)
         for key in ('GEMINI_API_KEY','GOOGLE_API_KEY'):env.pop(key,None)
         env.update(THREADGATE_SKIP_DOTENV='1',THREADGATE_REQUIRE_MFA='0',THREADGATE_WORKSPACE_DB=str(temp/'workspace.db'))
+        interpreter = sys.executable
+        if os.name == 'nt' and sys.prefix != sys.base_prefix:
+            # Start the interpreter directly with the venv launcher's path.
+            # Popen then owns the server itself, so wait() covers open log handles.
+            env['__PYVENV_LAUNCHER__'] = sys.executable
+            interpreter = sys._base_executable
         with (temp/'server.log').open('w') as log:
-            process=subprocess.Popen([sys.executable,'-m','streamlit','run',str(wrapper),
-                '--server.address','0.0.0.0','--server.port',str(port),'--browser.gatherUsageStats','false'],
+            process=subprocess.Popen([interpreter,'-m','streamlit','run',str(ROOT/'app/product.py'),
+                '--server.address','127.0.0.1','--server.port',str(port),'--browser.gatherUsageStats','false'],
                 cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT)
             try:
                 deadline=time.monotonic()+40
@@ -104,12 +105,30 @@ def main(argv=None):
                     page.get_by_text('Shared inbox',exact=True).first.click()
                     page.get_by_label('Active verifier username',exact=True).fill('browser-verifier')
                     page.get_by_role('button',name='Assign verifier',exact=True).click()
+                    # A click can return before Streamlit processes the form. Logging
+                    # out immediately can cancel that rerun and leave the case OPEN.
+                    deadline=time.monotonic()+15
+                    while time.monotonic()<deadline:
+                        records=store.list_cases(admin)
+                        if (len(records)==1 and records[0]['state']=='ASSIGNED'
+                                and records[0]['assigned_to']=='browser-verifier'):
+                            break
+                        page.wait_for_timeout(100)
+                    else:raise RuntimeError('Verifier assignment did not persist.')
                     page.get_by_role('button',name='Sign out',exact=True).click()
                     login('verifier')
                     assert page.get_by_text('New investigation',exact=True).count()==0
                     page.get_by_role('button',name='Preview current destination and evidence',exact=True).click()
-                    page.get_by_text('I completed out-of-band verification using an independently trusted contact',exact=True).click()
-                    page.get_by_text('I verified the exact requested destination and current record version',exact=True).click()
+                    page.get_by_text('Destination resolution · RESOLVED',exact=True).wait_for()
+                    # Streamlit briefly keeps the old, disabled preview widgets in the DOM.
+                    # Select only the active preview and wait for each rerun to settle.
+                    from playwright.sync_api import expect
+                    for label in ('I completed out-of-band verification using an independently trusted contact',
+                                  'I verified the exact requested destination and current record version'):
+                        control = page.get_by_role('checkbox', name=label, exact=True, disabled=False)
+                        expect(control).to_have_count(1, timeout=20000)
+                        control.locator('xpath=ancestor::label').click()
+                        expect(control).to_be_checked(timeout=20000)
                     page.get_by_role('button',name='Re-inspect and record attestation',exact=True).click()
                     # Inspect the actual persisted transition, not only rendered wording.
                     deadline=time.monotonic()+15
@@ -139,14 +158,15 @@ def main(argv=None):
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2')
                     browser.close()
                 report={'status':'PASS','scope':'Synthetic real-browser analyst / verifier / auditor flow and JSON download',
-                        'api_key_used':False,'keyboard_login_tab_order_and_focus':'PASS','missing_key_no_fallback':'PASS','role_specific_controls':'PASS','mask_default_and_explicit_reveal':'PASS','mobile_390px_no_page_overflow':'PASS','reference_as_of':'2026-10-06','gate_after_verification':'HOLD',
+                        'api_key_used':False,'keyboard_login_tab_order_and_focus':'PASS','missing_key_no_fallback':'PASS','role_specific_controls':'PASS','mask_default_and_explicit_reveal':'PASS','mobile_390px_no_page_overflow':'PASS','reference_as_of':snapshot_date,'gate_after_verification':'HOLD',
                         'workflow_after_verification':'VERIFIED'}
-                (output/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
-                print(json.dumps(report,indent=2))
             finally:
-                process.terminate()
+                if process.poll() is None:
+                    process.terminate()
                 try:process.wait(timeout=10)
                 except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
+    (output/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps(report,indent=2))
     return 0
 
 

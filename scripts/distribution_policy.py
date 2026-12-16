@@ -10,13 +10,17 @@ from pathlib import Path, PurePosixPath, PurePath
 
 FOLDERS = ('app','src','tests','docs','eval','scripts','.github','deployment')
 DATA_FOLDERS = ('data/cases','data/records','data/assurance')
-TOP = ('README.md','PRIOR_WORK.md','Makefile','pytest.ini','requirements.txt',
+TOP = ('README.md','SCOPE_A_VALIDATION.md','PRIOR_WORK.md','Makefile','pytest.ini','requirements.txt',
        'requirements.lock','requirements-browser.txt','requirements-assurance.txt',
        '.gitignore','.gitattributes','.env.example','Dockerfile','.dockerignore',
        'compose.yaml','LICENSE','LICENSE.md','LICENSE.txt',
        '.streamlit/config.toml','results/latest.json')
 # Directory/file names that must never hitchhike anywhere inside an allowed tree.
-BLOCKED_NAMES = ('.git','.venv','venv','env','node_modules','__pycache__',
+# Local audit snapshots are deliberately retained outside every distribution.
+LOCAL_EVIDENCE = ('assurance-evidence', 'evaluation-readiness-evidence',
+                  'product-validation', 'release-validation', 'workflow-evidence',
+                  'validation-checkpoint-v1.json')
+BLOCKED_NAMES = LOCAL_EVIDENCE + ('.git','.venv','venv','env','node_modules','__pycache__',
     '.pytest_cache','.cache','.mypy_cache','.ruff_cache','.tox','.nox','.next',
     '.npm','.docker','.ssh','.aws','.azure','.config','.local','.playwright-cli','.DS_Store','.coverage','.venv*','release','runs','logs','snapshots','backups',
     'workspace-snapshots','build','dist','coverage','reviewer-responses','private-labels',
@@ -24,10 +28,11 @@ BLOCKED_NAMES = ('.git','.venv','venv','env','node_modules','__pycache__',
     'secrets.toml','secrets.json','secrets.yaml','secrets.yml','secrets.txt',
     'credentials','credentials.*','service-account*.json','token.json','tokens.json',
     'token','tokens','token.txt','tokens.txt','.npmrc','.pypirc','pip.conf','*.token','.netrc','.git-credentials','id_rsa','id_ed25519',
-    '*.sqlite3-*','*.sqlite-*','*.db-*','eval_*.json','*~')
+    '*.sqlite3-*','*.sqlite-*','*.db-*','*.coverage.*','htmlcov','test-results','playwright-report',
+    'eval_*.json','*~')
 # Case-insensitive extensions, using Docker/Go-compatible character classes.
 EXTENSIONS = ('zip','tar','gz','tgz','bz2','xz','7z','rar','whl','backup','bak','old',
-              'orig','save','tmp','temp','pyo','db','sqlite','sqlite3','pem','key','p12','pfx','pyc','log')
+              'orig','save','tmp','temp','pyo','db','sqlite','sqlite3','pem','key','p12','pfx','pyc','log','db3','jks','kdbx')
 
 
 def extension_pattern(extension):

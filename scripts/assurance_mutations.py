@@ -13,7 +13,7 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[1]
 MUTATIONS=[
  ('source-binding','pipeline.py','hashlib.sha256(raw.encode()).hexdigest()',"''",'test_source_binding_includes_each_email_component'),
- ('reference-binding','pipeline.py','hashlib.sha256(json.dumps(vendor.data,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()).hexdigest()',"''",'test_same_version_full_reference_content_change_invalidates_attestation'),
+ ('reference-binding','pipeline.py','reference_digest(vendor)',"''",'test_same_version_full_reference_content_change_invalidates_attestation'),
  ('account-letter-repair','compare.py',"return digits if digits.isascii() and digits.isdigit() else 'invalid:'+digits",r"return re.sub(r'\D','',digits)",'test_account_letters_are_not_silently_stripped'),
  ('audit-content-hash','audit_integrity.py','return hashlib.sha256(canonical.encode()).hexdigest()','return GENESIS','test_audit_row_link_head_and_truncation_are_detected'),
  ('missing-head-rebaseline','audit_integrity.py',"if not allow_legacy or db.execute('SELECT COUNT(*) FROM audit_chain').fetchone()[0]:",'if False:','test_schema3_missing_head_is_not_silently_rebaselined'),

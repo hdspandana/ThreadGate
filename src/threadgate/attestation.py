@@ -4,12 +4,12 @@ A decision is not the end of the control: once the gate says REVIEW or HOLD, a
 human has to verify the change out of band and attest that they did. This
 module makes that attestation a *verifiable object* rather than a tick box.
 
-New pipeline events bind six current-context fields: vendor_id, request_id,
-destination_digest, reference_version, request_digest (full raw source), and
+New pipeline events bind seven current-context fields: vendor_id, request_id,
+destination_digest, reference_version, request_digest (full raw source), evidence_digest (verified evidence), and
 reference_digest (complete canonical record). A unique verification_event_id is
 also consumed once. Same-version reference edits and reused request identifiers
 therefore cannot inherit a new pipeline verification. Legacy manually constructed
-four-field contexts/events remain constructible for library compatibility;
+four-field contexts/events remain readable but are never eligible for acceptance;
 persisted legacy workspace cases must be reinvestigated before verification.
 
 What this is NOT: there is no signature, no key material and no certificate.
@@ -23,8 +23,9 @@ enforced in code, and it is exactly what is claimed.
 from __future__ import annotations
 
 import hashlib
+import re
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from .compare import DESTINATION_FIELDS, normalize_value
@@ -41,11 +42,63 @@ REFERENCE_VERSION_MISMATCH = "ATTESTATION_REFERENCE_VERSION_MISMATCH"
 VENDOR_MISMATCH = "ATTESTATION_VENDOR_MISMATCH"
 NOT_REQUIRED = "ATTESTATION_NOT_REQUIRED"
 EMPTY_EVENT_ID = "ATTESTATION_EMPTY_EVENT_ID"
+INCOMPLETE = "ATTESTATION_INCOMPLETE"
+STALE = "ATTESTATION_REFERENCE_NOT_CURRENT"
+EVIDENCE_MISMATCH = "ATTESTATION_EVIDENCE_MISMATCH"
+UNRESOLVED = "ATTESTATION_UNRESOLVED"
 
 REJECTION_CODES = frozenset(
     {REPLAY, REQUEST_MISMATCH, DESTINATION_MISMATCH,
-     REFERENCE_VERSION_MISMATCH, VENDOR_MISMATCH, NOT_REQUIRED, EMPTY_EVENT_ID}
+     REFERENCE_VERSION_MISMATCH, VENDOR_MISMATCH, NOT_REQUIRED, EMPTY_EVENT_ID, UNRESOLVED,
+     INCOMPLETE, STALE, EVIDENCE_MISMATCH}
 )
+
+
+def evidence_digest(decision, validation):
+    payload = [decision.decision, decision.reference_state,
+               [d.model_dump(mode='json') for d in decision.diffs],
+               [c.claim.model_dump(mode='json') for c in validation.claims if c.verified]]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def reference_digest(vendor: Vendor) -> str:
+    return hashlib.sha256(json.dumps(vendor.data, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True).encode()).hexdigest()
+
+
+def destination_resolution(diffs, tokens, vendor, decision, failed=False):
+    """Require agreement between verified changes and independent destination tokens."""
+    codes = {f.code for f in decision.findings}
+    if 'I_MALFORMED_ACCOUNT' in codes:
+        return 'MALFORMED'
+    if failed or 'I4_DESTINATION_OUT_OF_BAND' in codes:
+        return 'MISSING'
+    proposed = {}
+    for diff in diffs:
+        if diff.field in DESTINATION_FIELDS and diff.changed:
+            value = normalize_value(diff.field, diff.new_value)
+            if not value or value.startswith('invalid:'):
+                return 'MALFORMED'
+            proposed.setdefault(diff.field, set()).add(value)
+    if any(len(values) != 1 for values in proposed.values()):
+        return 'AMBIGUOUS'
+    observed = {}
+    for token in tokens:
+        field = 'account_number' if token.kind == 'account' else token.kind
+        if field not in DESTINATION_FIELDS:
+            continue
+        value = normalize_value(field, token.raw)
+        if value != normalize_value(field, vendor.current(field)):
+            observed.setdefault(field, set()).add(value)
+    if any(values != proposed.get(field) for field, values in observed.items()):
+        return 'AMBIGUOUS'
+    if 'I3_UNVERIFIABLE_REQUEST' in codes:
+        return 'AMBIGUOUS' if proposed else 'MISSING'
+    if proposed:
+        return 'RESOLVED'
+    if decision.decision == 'HOLD' or (decision.attestation_required and not any(d.changed for d in diffs)):
+        return 'MISSING'
+    return 'UNCHANGED'
 
 
 def destination_digest(diffs: list[FieldDiff], vendor: Vendor) -> str:
@@ -98,6 +151,29 @@ class VerificationContext:
     reference_version: str
     request_digest: str = ""
     reference_digest: str = ""
+    destination_resolution: str = ""
+    evidence_digest: str = ""
+    reference_state: str = ""
+
+    def rejection(self):
+        """Shared eligibility check for server-derived contexts, including legacy data."""
+        if self.destination_resolution not in ('RESOLVED', 'UNCHANGED'):
+            return UNRESOLVED
+        if self.reference_state != 'CURRENT':
+            return STALE
+        if (not all(isinstance(v, str) and v.strip() for v in
+                    (self.vendor_id, self.request_id, self.reference_version))
+                or self.reference_version.strip().lower() == 'unversioned'):
+            return INCOMPLETE
+        for digest in (self.request_digest, self.reference_digest,
+                       self.destination_digest, self.evidence_digest):
+            if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+                return INCOMPLETE
+        return None
+
+    def preview_binding(self, case_id, revision):
+        payload = [case_id, revision, asdict(self)]
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -117,6 +193,7 @@ class VerificationEvent:
     attested_at: str = ""
     request_digest: str = ""
     reference_digest: str = ""
+    evidence_digest: str = ""
 
     @property
     def binding(self) -> tuple[str, str, str, str]:
@@ -159,7 +236,7 @@ class AttestationStore:
                 "so there is nothing for a human to verify.",
                 consumed=False,
             )
-        if not str(event.event_id or "").strip():
+        if not isinstance(event.event_id, str) or not event.event_id.strip():
             return AttestationOutcome(
                 False, EMPTY_EVENT_ID,
                 "The verification event has no id and cannot be bound to anything.",
@@ -213,10 +290,16 @@ class AttestationStore:
             )
 
         for binding_field, code in (("request_digest", "ATTESTATION_SOURCE_MISMATCH"),
-                            ("reference_digest", "ATTESTATION_REFERENCE_CONTENT_MISMATCH")):
+                            ("reference_digest", "ATTESTATION_REFERENCE_CONTENT_MISMATCH"),
+                            ("evidence_digest", EVIDENCE_MISMATCH)):
             if getattr(context, binding_field) != getattr(event, binding_field):
                 return AttestationOutcome(False, code, "Verification content binding changed; repeat verification.", True)
 
+        rejection = context.rejection()
+        if rejection:
+            return AttestationOutcome(False, rejection, 'Reference or binding ineligible. Reinvestigate.', True)
+        if not all(isinstance(v, str) and v.strip() for v in (event.attested_by, event.attested_at)):
+            return AttestationOutcome(False, INCOMPLETE, 'Missing actor or attestation time.', True)
         return AttestationOutcome(
             True, ACCEPTED,
             f"Verification event {event.event_id} accepted once for request "

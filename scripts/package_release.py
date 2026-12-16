@@ -43,14 +43,16 @@ def main(argv=None):
         capacity(8*GIB)
     check_docker_context(ROOT)
     identity=source_identity()
+    if (ROOT / '.git').exists() and not identity['source_commit']:
+        raise SystemExit('Cannot establish Git inventory. Source package refused.')
     if args.require_clean and identity['source_tree_clean'] is not True:
         raise SystemExit('A clean committed source worktree is required; no commit release was created.')
 
     files = sorted(p for p in ROOT.rglob('*') if included(p))
     identity_payload = (json.dumps(identity, indent=2, sort_keys=True) + '\n').encode()
 
-    if identity['source_tree_clean'] is True:
-        # Ignored private files must never hitchhike in a clean commit release.
+    if identity['source_commit']:
+        # Even a local candidate must exclude untracked and ignored files.
         tracked = set(
             subprocess.check_output(
                 ['git', 'ls-files', '-z'], cwd=ROOT

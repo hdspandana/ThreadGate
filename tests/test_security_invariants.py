@@ -139,14 +139,15 @@ def test_the_three_formerly_absent_invariants_are_really_implemented():
     from threadgate import reference as ref
 
     # replay protection: a store that accepts once and refuses the second time
-    ctx = att.VerificationContext("V-1", "R-1", "d" * 64, "v1")
-    event = att.VerificationEvent("EV-1", "V-1", "R-1", "d" * 64, "v1")
+    ctx = att.VerificationContext("V-1", "R-1", "d" * 64, "v1", "a"*64, "b"*64, "RESOLVED", "c"*64, "CURRENT")
+    event = att.VerificationEvent("EV-1", "V-1", "R-1", "d" * 64, "v1", "demo", "now", "a"*64, "b"*64, "c"*64)
     store = att.AttestationStore()
     assert store.consume(event, ctx, required=True).accepted
     assert store.consume(event, ctx, required=True).code == att.REPLAY
 
     # reference version lineage: v1 against a v2 record is refused
-    v2 = att.VerificationContext("V-1", "R-1", "d" * 64, "v2")
+    from dataclasses import replace
+    v2 = replace(ctx, reference_version="v2")
     fresh = att.AttestationStore()
     assert fresh.consume(event, v2, required=True).code == att.REFERENCE_VERSION_MISMATCH
 

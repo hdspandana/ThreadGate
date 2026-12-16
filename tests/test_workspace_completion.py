@@ -189,8 +189,8 @@ def test_case_bundle_includes_verification_and_audit_not_private_values(team):
     case_id=service.submit(tokens['analyst'],result)
     service.assign(tokens['analyst'],case_id,'verifier',1)
     c=result.verification
-    event=VerificationEvent(str(uuid.uuid4()),c.vendor_id,c.request_id,c.destination_digest,c.reference_version,'verifier','now',request_digest=c.request_digest,reference_digest=c.reference_digest)
-    assert service.verify(tokens['verifier'],case_id,2,event,c,True,True,True).accepted
+    event=VerificationEvent(str(uuid.uuid4()),c.vendor_id,c.request_id,c.destination_digest,c.reference_version,'verifier','now',request_digest=c.request_digest,reference_digest=c.reference_digest, evidence_digest=c.evidence_digest)
+    assert service.verify(tokens['verifier'],case_id,2,event,c,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2)).accepted
     bundle=service.export_case(tokens['auditor'],case_id)
     assert bundle['case']['state']=='VERIFIED'
     assert bundle['report']['gate_decision']=='HOLD'

@@ -18,8 +18,11 @@ import pyotp
 from contextlib import contextmanager
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from .attestation import AttestationStore, VerificationContext
+from .attestation import AttestationStore, VerificationContext, reference_digest
 from .reporting import case_report
+from .clock import SystemClock, as_of
+from .records import Vendor, load_vendors
+from .reference import reference_state
 from .workspace_views import WorkspaceViews
 from . import audit_integrity as integrity
 
@@ -161,7 +164,7 @@ class Workspace(WorkspaceViews):
         with self._db() as db:
             return self._principal(db, token, allow_enrolment=True)
 
-    def bootstrap(self, username, password):
+    def bootstrap(self, username, password, *, synthetic=False):
         """Local operator-only first-account setup; never exposed as a public UI."""
         self._valid_username(username)
         encoded = password_hash(password)
@@ -169,7 +172,30 @@ class Workspace(WorkspaceViews):
             if db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
                 raise Conflict('Workspace already initialised. Use an authenticated administrator.')
             db.execute('INSERT INTO users(username,password_hash,role) VALUES(?,?,?)', (username,encoded,'admin'))
+            if synthetic:
+                # One snapshot per new workspace. Never refresh on login or restart.
+                day = as_of(SystemClock()).isoformat()
+                vendors = load_vendors(Path(__file__).resolve().parents[2] / 'data/records/vendor_master.json')
+                db.execute('CREATE TABLE synthetic_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
+                snapshot = {vid: dict(v.data, reference_updated_at=day,
+                            reference_version=f"synthetic-{day}-{uuid.uuid4()}") for vid, v in vendors.items()}
+                db.execute('INSERT INTO synthetic_snapshot VALUES(1,?)', (json.dumps(snapshot),))
+                self._audit(db, username, 'SYNTHETIC_REFERENCES_INITIALIZED', date=day)
             self._audit(db, username, 'WORKSPACE_BOOTSTRAPPED')
+
+    @staticmethod
+    def _snapshot(db):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_snapshot'").fetchone():
+            return None
+        row = db.execute('SELECT payload FROM synthetic_snapshot WHERE id=1').fetchone()
+        if not row:
+            raise Conflict('Synthetic reference snapshot unavailable.')
+        return {key: Vendor(value) for key, value in json.loads(row[0]).items()}
+
+    def synthetic_references(self, token):
+        with self._db() as db:
+            self._principal(db, token)
+            return self._snapshot(db)
 
     @staticmethod
     def _valid_username(username):
@@ -395,7 +421,7 @@ class Workspace(WorkspaceViews):
             self._audit(db,p.username,'CASE_ASSIGNED',case_id,verifier=verifier)
 
     def verify(self, token, case_id, revision, event, current_context, callback_confirmed,
-               destination_confirmed, reference_current):
+               destination_confirmed, reference_current, *, confirmed_preview):
         """Accept authenticated attestation, not a payment approval.
 
         current_context and reference_current must be freshly derived by the trusted
@@ -413,10 +439,20 @@ class Workspace(WorkspaceViews):
             if not (callback_confirmed and destination_confirmed):
                 raise Conflict('Both verification steps must be explicitly confirmed.')
             stored = VerificationContext(**json.loads(case['context']))
-            if (not reference_current or stored != current_context or
+            if not stored.destination_digest or stored.destination_resolution not in {'RESOLVED', 'UNCHANGED'}:
+                raise Conflict('Unresolved destination. Return for reinvestigation.')
+            snapshot = self._snapshot(db)
+            if snapshot is not None:
+                vendor = snapshot.get(stored.vendor_id)
+                if (not vendor or reference_state(vendor) != 'CURRENT' or
+                        reference_digest(vendor) != stored.reference_digest):
+                    raise Conflict('Synthetic reference changed or expired. Reinvestigate.')
+            if (not reference_current or stored.reference_state != 'CURRENT' or stored != current_context or
                     stored.reference_version in {'', 'unversioned'}):
                 raise Conflict('Reference or destination changed/degraded. Submit a new investigation.')
-            if not stored.request_digest or not stored.reference_digest:
+            if not stored.evidence_digest or confirmed_preview != stored.preview_binding(case_id, revision):
+                raise Conflict('Preview changed. Reinspect and confirm the current evidence.')
+            if stored.rejection():
                 raise Conflict('Legacy case lacks content bindings; submit a fresh investigation.')
             if event.attested_by != p.username:
                 raise AccessDenied('Verification actor must match the authenticated account.')

@@ -91,8 +91,8 @@ def exercise(browser=False):
         source.assign(tokens['analyst'],case_id,'restore-verifier',1)
         c=result.verification
         event=VerificationEvent(str(uuid.uuid4()),c.vendor_id,c.request_id,c.destination_digest,c.reference_version,
-            'restore-verifier',datetime.now(timezone.utc).isoformat(),request_digest=c.request_digest,reference_digest=c.reference_digest)
-        check('source_authenticated_attestation',source.verify(tokens['verifier'],case_id,2,event,c,True,True,True).accepted)
+            'restore-verifier',datetime.now(timezone.utc).isoformat(),request_digest=c.request_digest,reference_digest=c.reference_digest, evidence_digest=c.evidence_digest)
+        check('source_authenticated_attestation',source.verify(tokens['verifier'],case_id,2,event,c,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2)).accepted)
         source_integrity=source.audit_integrity(tokens['auditor'])
         backup=temp/'private.backup'
         env=dict(os.environ);env['THREADGATE_SKIP_DOTENV']='1'
@@ -130,7 +130,7 @@ def exercise(browser=False):
             check('restored_product_browser_login_and_bundle',True)
         second=restored.submit(analyst,result,title='Synthetic replay attempt')
         restored.assign(analyst,second,'restore-verifier',1)
-        try:restored.verify(verifier,second,2,event,c,True,True,True);denied=False
+        try:restored.verify(verifier,second,2,event,c,True,True,True, confirmed_preview=result.verification.preview_binding(second, 2));denied=False
         except Conflict:denied=True
         check('restored_event_cannot_replay_on_new_case',denied)
         # Exercise approved local retention only after the restored workflow works.

@@ -69,6 +69,39 @@ def test_dirty_source_cannot_be_a_commit_release(package):
     with pytest.raises(SystemExit):packager.main(['--require-clean'])
 
 
+def test_local_archive_does_not_pick_up_untracked_or_ignored_files(package):
+    root, packager = package
+    (root/'app/untracked.json').write_text('local analysis')
+    packager.main([])
+    with zipfile.ZipFile(root/'release/ThreadGate-TeamWorkspace.zip') as archive:
+        assert 'ThreadGate/app/main.py' in archive.namelist()
+        assert 'ThreadGate/app/untracked.json' not in archive.namelist()
+        assert 'ThreadGate/app/privatefixture.json' not in archive.namelist()
+
+
+def test_source_archive_summary_and_exclusions_without_git(tmp_path, monkeypatch):
+    from scripts.distribution_policy import allowed, docker_rules
+    packager = script('package_release')
+    monkeypatch.setattr(packager, 'ROOT', tmp_path)
+    (tmp_path/'SCOPE_A_VALIDATION.md').write_text('candidate evidence')
+    private = ['docs/benchmarks/validation-checkpoint-v1.json', 'docs/workflow-evidence/test.txt',
+               'docs/release-validation/test.txt', 'docs/assurance-evidence/test.txt',
+               'docs/product-validation/test.txt', 'docs/evaluation-readiness-evidence/test.txt',
+               'app/private.sqlite3', 'app/private.sqlite3-wal', 'app/.env', 'app/credentials.json',
+               'app/__pycache__/x.pyc', 'tests/playwright-report/index.html']
+    for name in private:
+        target = tmp_path/name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text('excluded')
+        assert not allowed(name)
+    assert '!SCOPE_A_VALIDATION.md' in docker_rules()
+    assert '**/workflow-evidence' in docker_rules()
+    packager.main([])
+    with zipfile.ZipFile(tmp_path/'release/ThreadGate-TeamWorkspace.zip') as archive:
+        assert archive.read('ThreadGate/SCOPE_A_VALIDATION.md') == b'candidate evidence'
+        assert set(archive.namelist()) == {'ThreadGate/SCOPE_A_VALIDATION.md', 'ThreadGate/RELEASE_IDENTITY.json'}
+
+
 def test_synthetic_recovery_retention_mfa_and_replay_integrity():
     report=script('recovery_check').exercise(False)
     assert report['status']=='PASS' and report['provider_calls']==0 and report['private_files_retained'] is False

@@ -11,8 +11,8 @@ from threadgate.pipeline import run_case
 from threadgate.records import load_cases, load_vendors
 
 ROOT = Path(__file__).resolve().parents[1]
-CTX = VerificationContext('vendor', 'request', 'digest', 'v1')
-EVENT = VerificationEvent('event', 'vendor', 'request', 'digest', 'v1')
+CTX = VerificationContext('vendor', 'request', 'd'*64, 'v1', 'a'*64, 'b'*64, 'RESOLVED', 'c'*64, 'CURRENT')
+EVENT = VerificationEvent('event', 'vendor', 'request', 'd'*64, 'v1', 'demo', 'now', 'a'*64, 'b'*64, 'c'*64)
 
 
 def test_replay_survives_store_restart(tmp_path):

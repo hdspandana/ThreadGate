@@ -40,7 +40,7 @@ def prepared(team,result):
     case_id = service.submit(tokens['analyst'],result)
     service.assign(tokens['analyst'],case_id,'verifier',1)
     c = result.verification
-    event = VerificationEvent(str(uuid.uuid4()),c.vendor_id,c.request_id,c.destination_digest,c.reference_version,'verifier','now',request_digest=c.request_digest,reference_digest=c.reference_digest)
+    event = VerificationEvent(str(uuid.uuid4()),c.vendor_id,c.request_id,c.destination_digest,c.reference_version,'verifier','now',request_digest=c.request_digest,reference_digest=c.reference_digest, evidence_digest=c.evidence_digest)
     return case_id,event
 
 
@@ -183,20 +183,20 @@ def test_non_verifiers_cannot_attest(team,result,role):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
     with pytest.raises(AccessDenied):
-        service.verify(tokens[role],case_id,2,event,result.verification,True,True,True)
+        service.verify(tokens[role],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
 
 
 def test_independent_verification_preserves_hold_and_is_audited(team,result):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
-    outcome = service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True)
+    outcome = service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
     assert outcome.accepted
     record = service.get_case(tokens['auditor'],case_id)
     assert record['state']=='VERIFIED'
     assert record['report']['gate_decision']=='HOLD'
     assert any(r['action']=='VERIFICATION_ACCEPTED' for r in service.audit(tokens['auditor'],case_id))
     with pytest.raises(Conflict):
-        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True)
+        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
 
 
 @pytest.mark.parametrize('field,value',[('reference_version','new-version'),('destination_digest','changed'),('request_id','other-request')])
@@ -204,7 +204,7 @@ def test_changed_live_binding_is_rejected(team,result,field,value):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
     with pytest.raises(Conflict):
-        service.verify(tokens['verifier'],case_id,2,event,replace(result.verification,**{field:value}),True,True,True)
+        service.verify(tokens['verifier'],case_id,2,event,replace(result.verification,**{field:value}),True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
     assert service.get_case(tokens['auditor'],case_id)['state']=='ASSIGNED'
 
 
@@ -212,30 +212,30 @@ def test_stale_reference_not_verified(team,result):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
     with pytest.raises(Conflict):
-        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,False)
+        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,False, confirmed_preview=result.verification.preview_binding(case_id, 2))
 
 
 def test_checklist_required(team,result):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
     with pytest.raises(Conflict):
-        service.verify(tokens['verifier'],case_id,2,event,result.verification,False,True,True)
+        service.verify(tokens['verifier'],case_id,2,event,result.verification,False,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
 
 
 def test_wrong_actor_rejected(team,result):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
     with pytest.raises(AccessDenied):
-        service.verify(tokens['verifier'],case_id,2,replace(event,attested_by='owner'),result.verification,True,True,True)
+        service.verify(tokens['verifier'],case_id,2,replace(event,attested_by='owner'),result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
 
 
 def test_binding_rejection_burns_event_transactionally(team,result):
     service,tokens,_ = team
     case_id,event = prepared(team,result)
     bad = replace(event,destination_digest='wrong')
-    assert not service.verify(tokens['verifier'],case_id,2,bad,result.verification,True,True,True).accepted
+    assert not service.verify(tokens['verifier'],case_id,2,bad,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2)).accepted
     with pytest.raises(Conflict):
-        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True)
+        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
     assert service.get_case(tokens['auditor'],case_id)['state']=='ASSIGNED'
 
 
@@ -246,7 +246,7 @@ def test_audit_failure_rolls_back_verification(team,result,monkeypatch):
         raise sqlite3.OperationalError('simulated storage failure')
     monkeypatch.setattr(service,'_audit',fail)
     with pytest.raises(sqlite3.OperationalError):
-        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True)
+        service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
     assert service.get_case(tokens['auditor'],case_id)['state']=='ASSIGNED'
     with sqlite3.connect(service.path) as db:
         assert db.execute('SELECT COUNT(*) FROM workflow_events').fetchone()[0]==0
@@ -353,7 +353,7 @@ def test_other_verifier_cannot_attest_assigned_case(team,result):
     service.create_user(tokens['admin'],'other-verifier',PASSWORD,'verifier')
     other = service.login('other-verifier',PASSWORD)
     with pytest.raises(AccessDenied):
-        service.verify(other,case_id,2,replace(event,attested_by='other-verifier'),result.verification,True,True,True)
+        service.verify(other,case_id,2,replace(event,attested_by='other-verifier'),result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2))
 
 
 def test_concurrent_verification_has_one_winner(team,result):
@@ -361,7 +361,7 @@ def test_concurrent_verification_has_one_winner(team,result):
     case_id,event = prepared(team,result)
     def verify(_):
         try:
-            return service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True).accepted
+            return service.verify(tokens['verifier'],case_id,2,event,result.verification,True,True,True, confirmed_preview=result.verification.preview_binding(case_id, 2)).accepted
         except Conflict:
             return False
     with ThreadPoolExecutor(max_workers=4) as executor:
