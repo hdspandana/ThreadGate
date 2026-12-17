@@ -15,13 +15,24 @@ def test_review_packet_reproducible_and_whitelisted():
     packet,coordinator=builder().build()
     assert packet==json.loads((ROOT/'docs/adjudication-v1/review-input.json').read_text())
     mapping=ROOT/'docs/adjudication-v1/COORDINATOR-ONLY.json'
-    if mapping.exists():
-        assert coordinator==json.loads(mapping.read_text())
-    else:
-        # Public export excludes private coordinator files, without skipping checks.
-        assert (ROOT/'RELEASE_IDENTITY.json').is_file()
-        assert len(coordinator['mapping'])==3
-        assert {r['source_id'] for r in coordinator['mapping']}==set(builder().SELECTION)
+    # A clone and an export both omit the private mapping. Check provenance
+    # directly in every environment, without writing or printing the mapping.
+    if mapping.exists() and coordinator != json.loads(mapping.read_text()):
+        raise AssertionError('Private coordinator mapping differs from the rebuilt packet')
+    rows=coordinator['mapping']
+    assert len(rows)==3
+    assert {r['source_id'] for r in rows}==set(builder().SELECTION)
+    assert [r['review_id'] for r in rows]==[case['review_id'] for case in packet['cases']]
+    for row in rows:
+        source=ROOT/row['source_path']
+        assert source in {ROOT/'data/assurance/development.json', ROOT/'data/assurance/heldout.json'}
+        raw=source.read_bytes()
+        assert hashlib.sha256(raw).hexdigest()==row['source_sha256']
+        original,=[case for case in json.loads(raw)['cases'] if case['id']==row['source_id']]
+        assert hashlib.sha256(json.dumps(original['email'],sort_keys=True).encode()).hexdigest()==row['original_email_sha256']
+    identity=ROOT/'RELEASE_IDENTITY.json'
+    if identity.exists():
+        assert identity.is_file() and not mapping.exists()
     assert len(packet['cases'])==3
     for case in packet['cases']:
         assert set(case)=={'review_id','email'}
