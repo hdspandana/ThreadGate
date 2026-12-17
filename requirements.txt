@@ -12,6 +12,7 @@
 pydantic>=2.13.4,<3              # Extraction/Claim schema, response_schema
 python-dotenv>=1.2.4,<2          # local .env only; deployments use st.secrets
 google-genai>=2.28.0,<3          # the only model SDK in the project
+pyasn1>=0.6.5,<0.7              # security floor for google-auth via pyasn1-modules
 
 # --- interface -------------------------------------------------------------
 streamlit>=1.65.0,<2             # authenticated product UI and separate synthetic demo

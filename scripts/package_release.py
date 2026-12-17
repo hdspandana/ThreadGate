@@ -11,9 +11,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 128_000_000  # decimal MB: stricter than 128 MiB
 try:
-    from scripts.distribution_policy import allowed, check_docker_context, validate_docker_policy as validate_docker_policy
+    from scripts.distribution_policy import allowed, check_docker_context, validate_docker_policy as _validate_docker_policy
 except ModuleNotFoundError:
-    from distribution_policy import allowed, check_docker_context, validate_docker_policy as validate_docker_policy
+    from distribution_policy import allowed, check_docker_context, validate_docker_policy as _validate_docker_policy
+
+# Public re-export used by verify_release in both module and script mode.
+validate_docker_policy = _validate_docker_policy
 
 
 def included(path):
