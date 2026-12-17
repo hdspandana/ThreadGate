@@ -57,7 +57,7 @@ The operator, host, vendor record and server-side adapter are trusted. Analysts 
 On 32 synthetic development cases the offline extractor matched **18/26 annotated fields** and recognized **22/28 change intents**. The complete gate matched **32/32 decisions**. An incomplete interpretation can still trigger a correct HOLD. Only four examples were non-HOLD. The rules baseline has no REVIEW class. These results cannot establish real-world performance.
 
 ```powershell
-& $python -B -m pytest -p no:cacheprovider  # 1064 tests, no network needed
+& $python -B -m pytest -p no:cacheprovider  # 1069 tests, no network needed
 & $python scripts/kill_gate.py             # 18 go/no-go checks
 ```
 
@@ -148,3 +148,7 @@ Both simulated extractors recorded zero unsafe hold releases (expected `HOLD`, g
 ## Not built
 
 No OCR, attachment parsing, numerical risk score, automatic reference updates, bank connectivity or payment execution. There are no cryptographic signatures on verification events.
+
+## Offline research
+
+See the [development comparison](docs/SCOPE_B_EVALUATION.md) and [workspace threat model](docs/THREAT_MODEL.md).

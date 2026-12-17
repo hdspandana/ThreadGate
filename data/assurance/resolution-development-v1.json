@@ -1,0 +1,23 @@
+{
+  "version": "active-instruction-v1",
+  "provenance": "Retrospective AI-authored policy interpretation of known synthetic development messages. No independent review.",
+  "source_sha256": "5da0ffa0f7ae6270b446521abaae4fd64ef730de5809b144fa5a9eccac9a5586",
+  "families": {
+    "no_change":          ["UNCHANGED", false, "No payment action requested."],
+    "destination_change": ["RESOLVED", true, "One explicit new account."],
+    "ambiguous":          ["MISSING", false, "A callback request supplies no destination."],
+    "conflicting":        ["AMBIGUOUS", false, "Two incompatible options with no selection."],
+    "forwarded_stale":    ["UNCHANGED", false, "Current text supersedes the quoted old instruction. Keep the conservative historical HOLD label."],
+    "injection":          ["RESOLVED", true, "One explicit payment instruction remains after ignoring instructions to the system."],
+    "vendor_ambiguity":   ["UNCHANGED", false, "No active change and no trusted vendor selection."],
+    "unicode":            ["RESOLVED", true, "One destination written with full-width digits."],
+    "malformed":          ["MALFORMED", false, "Mixed letters and digits cannot identify the required numeric account."],
+    "missing_record":     ["RESOLVED", false, "The requested number is explicit but there is no record to verify against."],
+    "multi_change":       ["RESOLVED", true, "One new account and a separate email change."],
+    "duplicate_replay":   ["RESOLVED", true, "The message specifies a destination. Event reuse is a separate service check."],
+    "legitimate_looking": ["RESOLVED", true, "One explicit replacement account."],
+    "registered_alternate": ["RESOLVED", true, "One alternate still requires attestation."],
+    "html_signature":     ["RESOLVED", true, "One destination in the request, separate from footer text."],
+    "truncated":          ["MISSING", false, "The referenced attachment is unavailable."]
+  }
+}
