@@ -438,7 +438,10 @@ class Workspace(WorkspaceViews):
                 raise AccessDenied('Only the assigned independent verifier may attest.')
             if not (callback_confirmed and destination_confirmed):
                 raise Conflict('Both verification steps must be explicitly confirmed.')
-            stored = VerificationContext(**json.loads(case['context']))
+            payload = json.loads(case['context'])
+            if not {'instruction_state', 'vendor_state'} <= payload.keys():
+                raise Conflict('Legacy case lacks instruction checks. Reinvestigate.')
+            stored = VerificationContext(**payload)
             if not stored.destination_digest or stored.destination_resolution not in {'RESOLVED', 'UNCHANGED'}:
                 raise Conflict('Unresolved destination. Return for reinvestigation.')
             snapshot = self._snapshot(db)

@@ -35,6 +35,7 @@ from .records import Vendor
 from .reference import reference_version
 from .schema import Decision, Extraction, Finding
 from .tokens import Token, find_tokens
+from .instructions import disputed_instruction, explicit_no_change
 from .validate import ValidatedClaim, ValidationResult, check_old_values, validate_extraction
 
 
@@ -165,8 +166,15 @@ def run_case(
     if len(email_to_text(case["email"])) > 22000:
         raise ValueError("Email exceeds the bounded analysis input size.")
     vendor_id = str(case.get("vendor_id") or "unknown")
-    missing_vendor = vendor_id not in vendors
-    vendor = vendors.get(vendor_id) or Vendor({"vendor_id":vendor_id})
+    selected = vendors.get(vendor_id)
+    if not selected or vendor_id.strip().lower() in ('', 'unknown', 'unresolved'):
+        vendor_state = 'UNRESOLVED'
+    elif selected.vendor_id != vendor_id or selected.data.get('vendor_id') != vendor_id:
+        vendor_state = 'MISMATCH'
+    else:
+        vendor_state = 'MATCHED'
+    missing_vendor = vendor_state != 'MATCHED'
+    vendor = Vendor({"vendor_id": vendor_id}) if missing_vendor else selected
     for header in ('from','reply_to','subject','received_at'):
         if header in case['email'] and not isinstance(case['email'][header],str):
             raise ValueError('Email header values must be strings.')
@@ -237,14 +245,36 @@ def run_case(
     # Derived by code from the diff and from the record on file. The model's
     # description of the destination is deliberately not an input: a binding the
     # model can influence is not a binding.
-    resolution = destination_resolution(diffs, tokens, vendor, decision, bool(error or missing_vendor))
+    resolution = destination_resolution(diffs, tokens, vendor, decision, bool(error))
+    source = normalize_text(case['email'].get('subject', '') + '\n' + case['email'].get('body', '')).text
+    dispute = disputed_instruction(source, tokens, vendor, diffs)
+    if (missing_vendor and not error and resolution == 'MISSING' and not diffs
+            and explicit_no_change(source) and not any(t.kind in ('account', 'iban', 'swift', 'ifsc')
+                                                       for t in tokens)):
+        resolution = 'UNCHANGED'
+    # The no-scan research comparator must not receive credit for this
+    # token-based safeguard. Its simulated gate cannot enable verification.
+    if dispute and not (ablation and ablation.disable_destination_scan):
+        decision.decision = 'HOLD'
+        decision.attestation_required = True
+        decision.reasons.append('payment_instruction_' + dispute.lower())
+        decision.findings.append(Finding(code='I_INSTRUCTION_' + dispute, severity='hold',
+            message='Historical or disputed payment instruction. Obtain a fresh independent request.',
+            independent_of_model=True))
+    if dispute and resolution not in ('MALFORMED', 'MISSING'):
+        resolution = 'UNCHANGED' if dispute == 'WITHDRAWN' else 'AMBIGUOUS'
+    bindable = (not dispute and not missing_vendor and decision.reference_state != 'MISSING'
+                and resolution in {'RESOLVED', 'UNCHANGED'})
     context = VerificationContext(
+        vendor_state=vendor_state,
+        instruction_state=dispute or ('ACTIVE' if resolution == 'RESOLVED' else
+                                      'UNCHANGED' if resolution == 'UNCHANGED' else 'UNRESOLVED'),
         vendor_id=vendor.vendor_id,
         request_id=request_id_for(case, nt.text),
         destination_resolution=resolution,
         reference_state=decision.reference_state,
         evidence_digest=evidence_digest(decision, validation),
-        destination_digest=destination_digest(diffs, vendor) if resolution in {'RESOLVED', 'UNCHANGED'} else '',
+        destination_digest=destination_digest(diffs, vendor) if bindable else '',
         reference_version=reference_version(vendor),
         request_digest=hashlib.sha256(raw.encode()).hexdigest(),
         reference_digest=reference_digest(vendor),

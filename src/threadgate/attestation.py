@@ -154,12 +154,15 @@ class VerificationContext:
     destination_resolution: str = ""
     evidence_digest: str = ""
     reference_state: str = ""
+    instruction_state: str = "ACTIVE"
+    vendor_state: str = "MATCHED"
 
     def rejection(self):
         """Shared eligibility check for server-derived contexts, including legacy data."""
-        if self.destination_resolution not in ('RESOLVED', 'UNCHANGED'):
+        if (self.instruction_state not in ('ACTIVE', 'UNCHANGED')
+                or self.destination_resolution not in ('RESOLVED', 'UNCHANGED')):
             return UNRESOLVED
-        if self.reference_state != 'CURRENT':
+        if self.vendor_state != 'MATCHED' or self.reference_state != 'CURRENT':
             return STALE
         if (not all(isinstance(v, str) and v.strip() for v in
                     (self.vendor_id, self.request_id, self.reference_version))

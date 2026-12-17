@@ -12,6 +12,11 @@ def case_report(result, verification_status=None):
         'workflow_status': verification_status or result.decision.attestation_status,
         'reference_version': result.decision.reference_version,
         'reference_state': result.decision.reference_state,
+        'vendor_state': result.verification.vendor_state,
+        'instruction_state': result.verification.instruction_state,
+        'destination_resolution': result.verification.destination_resolution,
+        'verification_eligible': (result.decision.attestation_required
+                                  and result.verification.rejection() is None),
         'extractor': result.extractor,
         'model_error': bool(result.error),
         'elapsed_ms': round(result.elapsed_ms, 2),

@@ -88,6 +88,39 @@ def test_dated_snapshot_workflow_and_expiry(demo, case_by_id):
     assert service.get_case(tokens['auditor'], second)['state'] == 'ASSIGNED'
 
 
+def test_withdrawal_blocks_assignment_abuse_and_stale_event(demo, tmp_path):
+    service, tokens, _ = demo
+    vendors = service.synthetic_references(tokens['analyst'])
+    body = 'Please update the payment destination. Account number: 773344556677.'
+
+    def analyze(text):
+        return run_case({'vendor_id': 'V-1001', 'email': {'body': text}}, vendors, extractor_mode='offline')
+
+    original = analyze(body)
+    withdrawn = analyze(body + ' We withdraw our request.')
+    assert original.verification.rejection() is None
+    assert withdrawn.verification.instruction_state == 'WITHDRAWN'
+    case, event = assign(demo, withdrawn)
+    ctx = withdrawn.verification
+    with pytest.raises(AccessDenied):
+        service.assign(tokens['auditor'], case, 'verifier', 2)
+    for role in ('analyst', 'admin', 'auditor'):
+        with pytest.raises(AccessDenied):
+            service.verify(tokens[role], case, 2, event, ctx, True, True, True,
+                           confirmed_preview=ctx.preview_binding(case, 2))
+    for attempted in (original.verification, ctx):
+        with pytest.raises(Conflict, match='Unresolved'):
+            service.verify(tokens['verifier'], case, 2, event, attempted, True, True, True,
+                           confirmed_preview=attempted.preview_binding(case, 2))
+    assert service.get_case(tokens['auditor'], case)['state'] == 'ASSIGNED'
+    assert not service.export_case(tokens['auditor'], case)['verification_receipts']
+    # Present a previously valid event against the withdrawn context first.
+    _, old_event = assign(demo, original)
+    for store in (AttestationStore(), SQLiteAttestationStore(tmp_path / 'withdrawal.db')):
+        assert not store.consume(old_event, ctx).accepted
+        assert store.consume(old_event, original.verification).code == 'ATTESTATION_REPLAY'
+
+
 def test_unresolved_cases_have_no_authorizable_destination(demo, case_by_id):
     service, tokens, _ = demo
     vendors = service.synthetic_references(tokens['analyst'])
